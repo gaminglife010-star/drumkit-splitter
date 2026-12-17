@@ -1,0 +1,53 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install packages (PyTorch with NVIDIA support)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir torch==2.7.1 --index-url https://download.pytorch.org/whl/cu126
+          pip install --no-cache-dir -r requirements.txt pyinstaller
+
+      - name: Build EXE
+        run: >
+          pyinstaller --noconfirm --windowed --name DrumKitSplitter
+          --collect-all demucs
+          --collect-all mdxnet_infer
+          --collect-all librosa
+          --collect-all soundfile
+          --collect-all sphn
+          --collect-all lameenc
+          app.py
+
+      - name: Test the built EXE
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\DrumKitSplitter\DrumKitSplitter.exe -ArgumentList "--selftest" -PassThru -Wait
+          Get-Content "$env:TEMP\drumkit-splitter.log" -ErrorAction SilentlyContinue
+          exit $p.ExitCode
+
+      - name: Zip (split so each part fits GitHub's 2 GB file limit)
+        run: 7z a -tzip -v1900m DrumKitSplitter.zip .\dist\DrumKitSplitter
+
+      - name: Publish to Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = (Get-ChildItem DrumKitSplitter.zip*).FullName
+          gh release create "build-${{ github.run_number }}" $files --title "Build ${{ github.run_number }}" --notes "Download ALL parts into one folder, then open the .001 file with 7-Zip and extract."
