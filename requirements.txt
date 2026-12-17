@@ -1,0 +1,4 @@
+demucs==4.1.0
+mdxnet-infer==0.1.0
+soundfile
+librosa
